@@ -48,15 +48,8 @@ Gateway передаёт исходный Bearer JWT в downstream. Для фо�
 Downstream проверяют его по `recovery-jwks.json`. В Redis пользовательские
 JWT не хранятся. Приватный `recovery-key.json` монтируется только в Gateway.
 
-## CI и облачный деплой
+## GitHub Actions
 
-GitHub Actions запускает локальный Keycloak и весь стек Compose, затем
-прогоняет полную коллекцию `v2` через GitHub Education Autograding.
-Для этого отдельный облачный IdP и его секреты в GitHub не требуются.
-
-Для необязательного деплоя в Kubernetes передайте в `IDENTITY_PROVIDER_URL`
-полный HTTPS-адрес внешнего realm Keycloak, например
-`https://id.example.org/realms/lab5`. На внешнем сервере настройте
-Direct Access Grants и тот же audience. Передайте устойчивый приватный JWK
-Gateway как `GATEWAY_RECOVERY_KEY`. Workflow получает JWKS внешнего realm
-и загружает ключи в Kubernetes Secret каждого сервиса.
+GitHub Actions запускает Keycloak и сервисы в Compose на runner и прогоняет
+коллекцию `v2` через GitHub Education Autograding. Для запуска CI
+репозиторий не требует переменных и секретов GitHub Actions.

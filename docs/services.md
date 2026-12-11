@@ -159,7 +159,6 @@ scripts/test-failover.sh
 Postman-коллекцию и environment можно импортировать в Postman вручную.
 Workflow собирает четыре образа, запускает unit-тесты и Gateway E2E.
 [Keycloak в Compose](keycloak.md) выдаёт токены для полной приёмки ЛР №5.
-При облачном деплое workflow публикует проверенные образы.
 
 ## Refactoring and concurrency limits
 

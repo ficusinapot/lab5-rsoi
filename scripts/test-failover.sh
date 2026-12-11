@@ -8,10 +8,7 @@ scratch=$(mktemp -d)
 environment="$scratch/environment.json"
 collection="$scratch/collection.json"
 set_loyalty() {
-    if [[ -n ${NAMESPACE:-} ]]; then
-        kubectl -n "$NAMESPACE" scale deployment/loyalty --replicas="$1"
-        kubectl -n "$NAMESPACE" rollout status deployment/loyalty --timeout=120s
-    elif (( $1 )); then
+    if (( $1 )); then
         docker compose up -d --no-deps --no-recreate --wait --wait-timeout 120 loyalty
     else
         docker compose stop loyalty
