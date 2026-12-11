@@ -1,0 +1,113 @@
+name: GitHub Classroom Workflow
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+
+jobs:
+  build:
+    name: Autograding
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && 'lab5-cloud-deploy' || github.run_id }}
+    env:
+      DEPLOY: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && vars.DOCKERHUB_USERNAME != '' && vars.GATEWAY_URL != '' && vars.IDENTITY_PROVIDER_URL != '' }}
+      IMAGE_PREFIX: ${{ vars.DOCKERHUB_USERNAME && format('{0}/', vars.DOCKERHUB_USERNAME) || '' }}
+      IMAGE_TAG: ${{ github.sha }}
+      GATEWAY_URL: ${{ vars.GATEWAY_URL }}
+      INGRESS_CLASS: ${{ vars.INGRESS_CLASS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: modules/platform/go.mod
+          cache-dependency-path: |
+            modules/platform/go.sum
+            services/*/go.sum
+      - name: Build and test Go modules
+        run: |
+          go install gotest.tools/gotestsum@v1.12.3
+          for module in modules/platform services/{reservation,payment,loyalty,gateway}; do
+            make -C "$module" build unit-test
+          done
+      - name: Test Gateway failover and recovery
+        timeout-minutes: 20
+        run: |
+          docker compose build
+          GATEWAY_E2E_PREBUILT=1 make -C services/gateway e2e-test
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start Keycloak and booking services
+        timeout-minutes: 8
+        run: scripts/start-local.sh --no-build
+
+      - name: Check OIDC password grant
+        run: node scripts/check-oidc.mjs
+
+      - name: Prepare v2 autograding
+        run: |
+          npm install --global newman@6.2.2
+          environment=$(mktemp)
+          trap 'rm -f "$environment"' EXIT
+          GATEWAY_URL=http://127.0.0.1:8080 node scripts/prepare-postman.mjs > "$environment"
+          mv "$environment" v2/postman/environment.json
+
+      - name: Autograding
+        id: autograder
+        uses: github-education-resources/autograding@v1
+
+      - uses: docker/login-action@v3
+        if: env.DEPLOY == 'true'
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish images
+        if: env.DEPLOY == 'true'
+        run: docker compose push
+      - uses: azure/setup-helm@v4
+        if: env.DEPLOY == 'true'
+        with:
+          version: v3.18.6
+      - name: Validate Helm chart
+        if: env.DEPLOY == 'true'
+        run: |
+          helm lint helm/service \
+            --set-string image=example/lab2-gateway:ci \
+            --set-string configSecret=gateway-config \
+            --set ingress.enabled=true
+      - name: Deploy and seed test data
+        if: env.DEPLOY == 'true'
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+          IDENTITY_PROVIDER_URL: ${{ vars.IDENTITY_PROVIDER_URL }}
+          GATEWAY_RECOVERY_KEY: ${{ secrets.GATEWAY_RECOVERY_KEY }}
+        run: |
+          : "${KUBE_CONFIG:?configure the CI kubeconfig in GitHub Secrets}"
+          KUBECONFIG=$(mktemp)
+          export KUBECONFIG
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          printf '%s\n' "$KUBE_CONFIG" > "$KUBECONFIG"
+          : "${GATEWAY_RECOVERY_KEY:?configure a stable private recovery JWK}"
+          node scripts/prepare-auth.mjs
+          scripts/deploy-k8s.sh
+          scripts/prepare-classroom.sh test
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 2 --max-time 10 "${GATEWAY_URL%/}/manage/health"
+
+#      - name: GitHub auto grader mark
+#        if: steps.autograder.outcome == 'success'
+#        uses: Romanow/google-sheet-autograder-marker@v1.0
+#        with:
+#          google_token: ${{ secrets.GOOGLE_API_KEY }}
+#          sheet_id: "1xkgjUX6Qmk7rdJG-QPOToav-HWWtthJjnShIKnw3oIY"
+#          homework_number: 5
+#          user_column: 'D'
+#          column_offset: 'F'
+#          mark: "'+"

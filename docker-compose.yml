@@ -1,0 +1,130 @@
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm", "--hostname=http://127.0.0.1:8081"]
+    environment:
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-lab5-local-client}
+      OAUTH_PASSWORD: ${OAUTH_PASSWORD:-lab5-local-password}
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./keycloak/lab5-realm.json:/opt/keycloak/data/import/lab5-realm.json:ro
+      - keycloak-data:/opt/keycloak/data
+  operation-redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - operation-data:/data
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  reservation-db:
+    image: postgres:13-alpine
+    environment:
+      POSTGRES_DB: reservations
+      POSTGRES_USER: program
+      POSTGRES_PASSWORD: test
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - reservation-data:/var/lib/postgresql/data
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U program -d reservations"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  reservation:
+    image: ${IMAGE_PREFIX:-}lab2-reservation:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      target: database
+      args:
+        SERVICE: reservation
+    volumes:
+      - ./services/reservation/config.docker.yaml:/app/config.yaml:ro
+      - ./.auth/jwks.json:/app/auth/jwks.json:ro
+      - ./.auth/recovery-jwks.json:/app/auth/recovery-jwks.json:ro
+    ports:
+      - "127.0.0.1:8070:8070"
+    healthcheck: &app-health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8070/manage/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    depends_on:
+      reservation-db:
+        condition: service_healthy
+  payment:
+    image: ${IMAGE_PREFIX:-}lab2-payment:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      target: database
+      args:
+        SERVICE: payment
+    volumes:
+      - ./services/payment/config.docker.yaml:/app/config.yaml:ro
+      - ./.auth/jwks.json:/app/auth/jwks.json:ro
+      - ./.auth/recovery-jwks.json:/app/auth/recovery-jwks.json:ro
+    ports:
+      - "127.0.0.1:8060:8060"
+    healthcheck:
+      <<: *app-health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8060/manage/health"]
+    depends_on:
+      reservation-db:
+        condition: service_healthy
+  loyalty:
+    image: ${IMAGE_PREFIX:-}lab2-loyalty:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      target: database
+      args:
+        SERVICE: loyalty
+    volumes:
+      - ./services/loyalty/config.docker.yaml:/app/config.yaml:ro
+      - ./.auth/jwks.json:/app/auth/jwks.json:ro
+      - ./.auth/recovery-jwks.json:/app/auth/recovery-jwks.json:ro
+    ports:
+      - "127.0.0.1:8050:8050"
+    healthcheck:
+      <<: *app-health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8050/manage/health"]
+    depends_on:
+      reservation-db:
+        condition: service_healthy
+  gateway:
+    image: ${IMAGE_PREFIX:-}lab2-gateway:${IMAGE_TAG:-latest}
+    stop_grace_period: 40s
+    build:
+      context: .
+      target: gateway
+      args:
+        SERVICE: gateway
+    volumes:
+      - ./services/gateway/config.docker.yaml:/app/config.yaml:ro
+      - ./.auth/jwks.json:/app/auth/jwks.json:ro
+      - ./.auth/recovery-key.json:/app/auth/recovery-key.json:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      <<: *app-health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/manage/health"]
+    depends_on:
+      reservation:
+        condition: service_healthy
+      payment:
+        condition: service_healthy
+      loyalty:
+        condition: service_healthy
+      operation-redis:
+        condition: service_healthy
+volumes:
+  keycloak-data:
+  operation-data:
+  reservation-data:

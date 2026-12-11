@@ -1,0 +1,41 @@
+{
+  "realm": "lab5",
+  "enabled": true,
+  "sslRequired": "external",
+  "defaultSignatureAlgorithm": "RS256",
+  "clients": [
+    {
+      "clientId": "lab5-postman",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${OAUTH_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "defaultClientScopes": ["basic", "profile", "email"],
+      "protocolMappers": [
+        {
+          "name": "hotels-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "https://hotels-booking.lab5/api",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "lab5-test",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "lab5-test@example.invalid",
+      "firstName": "Lab",
+      "lastName": "Tester",
+      "credentials": [{"type": "password", "value": "${OAUTH_PASSWORD}", "temporary": false}]
+    }
+  ]
+}

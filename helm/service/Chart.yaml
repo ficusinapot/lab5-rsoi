@@ -1,0 +1,4 @@
+apiVersion: v2
+name: lab4-service
+version: 0.1.0
+type: application

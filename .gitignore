@@ -1,0 +1,9 @@
+/.idea/
+/.aws/
+bin/
+.env
+.env.*
+!.env.example
+*.log
+
+/.auth/
