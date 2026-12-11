@@ -14,6 +14,11 @@ jobs:
   build:
     name: Autograding
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && 'lab5-gke' || github.run_id }}
+    env:
+      IMAGE_PREFIX: ${{ vars.DOCKERHUB_USERNAME && format('{0}/', vars.DOCKERHUB_USERNAME) || '' }}
+      IMAGE_TAG: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -55,3 +60,27 @@ jobs:
       - name: Autograding
         id: autograder
         uses: github-education-resources/autograding@v1
+
+      - name: Log in to Docker Hub
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Publish tested images
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        run: docker compose push
+
+      - uses: azure/setup-helm@v4
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        with:
+          version: v3.18.6
+
+      - name: Deploy and verify in GKE
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        timeout-minutes: 18
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+          GATEWAY_RECOVERY_KEY: ${{ secrets.GATEWAY_RECOVERY_KEY }}
+        run: scripts/release-k8s.sh

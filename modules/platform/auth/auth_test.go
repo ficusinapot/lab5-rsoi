@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/lestrrat-go/jwx/v3/jwt"
 	"lab2/platform/auth"
 	"lab2/platform/auth/testauth"
 )
@@ -19,16 +19,12 @@ func TestProtect(t *testing.T) {
 	const hotels = "/api/v1/hotels"
 	const subject = "real-user"
 	valid := testauth.Token(t, subject, now.Add(time.Minute))
-	expires := jwt.NewNumericDate(now.Add(time.Minute))
-	notYetValid := testauth.Signed(t, jwt.Claims{
-		Issuer: cfg.Issuer, Subject: subject, Audience: jwt.Audience{cfg.Audience},
-		Expiry: expires, NotBefore: jwt.NewNumericDate(now.Add(30 * time.Second)),
-	})
-	untrusted := func(issuer, audience string, expiration *jwt.NumericDate) string {
-		return testauth.Signed(t, jwt.Claims{
-			Issuer: issuer, Subject: subject, Audience: jwt.Audience{audience}, Expiry: expiration,
-		})
+	expires := now.Add(time.Minute)
+	claims := func(issuer, audience string) *jwt.Builder {
+		return jwt.NewBuilder().Issuer(issuer).Subject(subject).Audience([]string{audience})
 	}
+	notYetValid := testauth.Signed(t, claims(cfg.Issuer, cfg.Audience).
+		Expiration(expires).NotBefore(now.Add(30*time.Second)))
 	for _, tc := range []struct {
 		name, path, token string
 		want              int
@@ -37,10 +33,10 @@ func TestProtect(t *testing.T) {
 		{"malformed", hotels, "invalid", 401},
 		{"expired", hotels, testauth.Token(t, subject, now.Add(-time.Minute)), 401},
 		{"expiration boundary", hotels, testauth.Token(t, subject, now), 401},
-		{"missing exp", hotels, untrusted(cfg.Issuer, cfg.Audience, nil), 401},
+		{"missing exp", hotels, testauth.Signed(t, claims(cfg.Issuer, cfg.Audience)), 401},
 		{"not valid yet", hotels, notYetValid, 401},
-		{"wrong issuer", hotels, untrusted("https://wrong.invalid/", cfg.Audience, expires), 401},
-		{"wrong audience", hotels, untrusted(cfg.Issuer, "wrong", expires), 401},
+		{"wrong issuer", hotels, testauth.Signed(t, claims("https://wrong.invalid/", cfg.Audience).Expiration(expires)), 401},
+		{"wrong audience", hotels, testauth.Signed(t, claims(cfg.Issuer, "wrong").Expiration(expires)), 401},
 		{"wrong signature", hotels, valid[:strings.LastIndexByte(valid, '.')] + ".AAAA", 401},
 		{"valid", hotels, valid, 204},
 		{"requires token outside API too", "/manage/health", "", 401},

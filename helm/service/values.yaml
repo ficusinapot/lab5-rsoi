@@ -1,0 +1,5 @@
+image: ""
+port: 8080
+configSecret: ""
+configChecksum: ""
+terminationGracePeriodSeconds: 30

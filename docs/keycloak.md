@@ -37,7 +37,7 @@ newman run -e "$environment" v2/postman/collection.json
 
 Скрипт подготовки читает `issuer`, `jwks_uri` и `token_endpoint` из
 `/.well-known/openid-configuration` полного URL realm. JWK Set и метаданные
-сохраняются в `.auth`. Сервисы используют `go-jose/v4` для проверки
+сохраняются в `.auth`. Сервисы используют `lestrrat-go/jwx/v3` для проверки
 подписи RS256, `kid`, `iss`, `aud` и
 обязательный `exp` по локальному JWKS. Пользователь определяется по `sub`.
 Во время обработки API-запросов сервисы не обращаются к Keycloak.
@@ -51,5 +51,14 @@ JWT не хранятся. Приватный `recovery-key.json` монтиру
 ## GitHub Actions
 
 GitHub Actions запускает Keycloak и сервисы в Compose на runner и прогоняет
-коллекцию `v2` через GitHub Education Autograding. Для запуска CI
-репозиторий не требует переменных и секретов GitHub Actions.
+коллекцию `v2` через GitHub Education Autograding.
+
+После успешной проверки пуша в основную ветку workflow публикует четыре
+образа с тегом SHA коммита и обновляет Helm-релизы в namespace `lab5`.
+Workflow проверяет Keycloak и Gateway через временный `kubectl port-forward`
+и повторно запускает приёмку `v2` против кластера. Keycloak, его данные и
+учётные данные должны быть подготовлены в namespace заранее.
+
+Для CD нужны переменная `DOCKERHUB_USERNAME` и секреты `DOCKERHUB_TOKEN`,
+`KUBE_CONFIG` и `GATEWAY_RECOVERY_KEY`. Доступ Kubernetes выдаётся
+ServiceAccount из `k8s/classroom-access.yaml`.

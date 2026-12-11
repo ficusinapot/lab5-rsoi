@@ -13,8 +13,9 @@ import (
 	"testing"
 	"time"
 
-	jose "github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/lestrrat-go/jwx/v3/jwa"
+	"github.com/lestrrat-go/jwx/v3/jwk"
+	"github.com/lestrrat-go/jwx/v3/jwt"
 	"github.com/samber/oops"
 	"lab2/platform/auth"
 )
@@ -43,8 +44,19 @@ func Config(t testing.TB) auth.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	userKey := jose.JSONWebKey{Key: rsaKey.Public(), KeyID: "test"}
-	recoveryKey := jose.JSONWebKey{Key: recovery, KeyID: "recovery"}
+	userKeys := jwk.NewSet()
+	if err := userKeys.AddKey(testKey(t, rsaKey.Public(), "test")); err != nil {
+		t.Fatal(err)
+	}
+	recoveryKey := testKey(t, recovery, "recovery")
+	recoveryPublic, err := recoveryKey.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recoveryJWKS := jwk.NewSet()
+	if err := recoveryJWKS.AddKey(recoveryPublic); err != nil {
+		t.Fatal(err)
+	}
 	root := t.TempDir()
 	write := func(name string, value any) string {
 		data, err := json.Marshal(value)
@@ -59,8 +71,8 @@ func Config(t testing.TB) auth.Config {
 	}
 	return auth.Config{
 		Issuer: issuer, Audience: audience,
-		JWKS:         write("jwks.json", jose.JSONWebKeySet{Keys: []jose.JSONWebKey{userKey}}),
-		RecoveryJWKS: write("recovery-jwks.json", jose.JSONWebKeySet{Keys: []jose.JSONWebKey{recoveryKey.Public()}}),
+		JWKS:         write("jwks.json", userKeys),
+		RecoveryJWKS: write("recovery-jwks.json", recoveryJWKS),
 		RecoveryKey:  write("recovery-key.json", recoveryKey),
 	}
 }
@@ -76,29 +88,36 @@ func Protect(t testing.TB, h http.Handler) http.Handler {
 
 func Token(t testing.TB, subject string, expires time.Time) string {
 	t.Helper()
-	return Signed(t, jwt.Claims{
-		Issuer: issuer, Subject: subject, Audience: jwt.Audience{audience},
-		Expiry: jwt.NewNumericDate(expires),
-	})
+	return Signed(t, jwt.NewBuilder().Issuer(issuer).Subject(subject).Audience([]string{audience}).Expiration(expires))
 }
 
-func Signed(t testing.TB, claims jwt.Claims) string {
+func testKey(t testing.TB, raw any, kid string) jwk.Key {
+	t.Helper()
+	key, err := jwk.Import(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := key.Set(jwk.KeyIDKey, kid); err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+func Signed(t testing.TB, builder *jwt.Builder) string {
 	t.Helper()
 	key, err := signingKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{
-		Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: "test"},
-	}, nil)
+	token, err := builder.Build()
 	if err != nil {
 		t.Fatal(err)
 	}
-	value, err := jwt.Signed(signer).Claims(claims).Serialize()
+	value, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), testKey(t, key, "test")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return value
+	return string(value)
 }
 
 func Authorize(t testing.TB, r *http.Request, user string) {
